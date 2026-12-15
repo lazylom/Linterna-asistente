@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:sessionService="com.linterna.asistente.SesionService"
+    android:recognitionService="com.linterna.asistente.ReconocimientoStub"
+    android:settingsActivity="com.linterna.asistente.MainActivity"
+    android:supportsAssist="true"
+    android:supportsLaunchVoiceAssistFromKeyguard="true" />
