@@ -27,20 +27,30 @@ object Linterna {
     private const val ACCION_XIAOMI = "miui.intent.action.TOGGLE_TORCH"
     private const val EXTRA_XIAOMI = "miui.intent.extra.IS_ENABLE"
 
+    // Un mismo gesto que llega dos veces se descarta; dos toques distintos no.
+    private const val REBOTE_MS = 400L
+
+    // Si el último pedido es más reciente que esto, partimos de lo que pedimos
+    // (el sistema puede no haberlo aplicado todavía) en vez de leer el estado real.
+    private const val RECIENTE_MS = 2000L
+
     private val handler = Handler(Looper.getMainLooper())
     private var ultimoUso = 0L
+    private var ultimoDeseado: Boolean? = null
+    private var generacion = 0
 
     fun alternar(contexto: Context, origen: String = "desconocido") {
         val app = contexto.applicationContext
         val bloqueado = estaBloqueado(app)
 
-        // Evita dobles activaciones seguidas (la linterna prendía y apagaba sola).
         val ahora = SystemClock.elapsedRealtime()
-        if (ahora - ultimoUso < 1500) {
+        val desdeElUltimo = ahora - ultimoUso
+        if (desdeElUltimo < REBOTE_MS) {
             Registro.anotar(app, "$origen · bloqueado: ${sino(bloqueado)} · ignorado (repetido)")
             return
         }
         ultimoUso = ahora
+        val miGeneracion = ++generacion
         Registro.anotar(app, "$origen · bloqueado: ${sino(bloqueado)}")
 
         try {
@@ -51,26 +61,44 @@ object Linterna {
                 return
             }
 
-            leerEstado(cm, id) { prendida ->
-                val deseado = !prendida
-                if (esXiaomi() && pedirALaLinternaDeXiaomi(app, deseado)) {
-                    // Comprobamos que el sistema hizo caso; si no, lo hacemos directo.
-                    handler.postDelayed({
-                        leerEstado(cm, id) { actual ->
-                            if (actual != deseado) {
-                                Registro.anotar(app, "   Xiaomi no respondió, uso el método directo")
-                                poner(app, cm, id, deseado)
-                            } else {
-                                Registro.anotar(app, "   Xiaomi respondió")
-                            }
-                        }
-                    }, 700)
-                } else {
-                    poner(app, cm, id, deseado)
+            val previo = ultimoDeseado
+            if (previo != null && desdeElUltimo < RECIENTE_MS) {
+                aplicar(app, cm, id, !previo, miGeneracion)
+            } else {
+                leerEstado(cm, id) { prendida ->
+                    aplicar(app, cm, id, !prendida, miGeneracion)
                 }
             }
         } catch (e: Exception) {
             Registro.anotar(app, "   error: ${e.javaClass.simpleName}")
+        }
+    }
+
+    private fun aplicar(
+        app: Context,
+        cm: CameraManager,
+        id: String,
+        deseado: Boolean,
+        miGeneracion: Int
+    ) {
+        ultimoDeseado = deseado
+        if (esXiaomi() && pedirALaLinternaDeXiaomi(app, deseado)) {
+            // Comprobamos que el sistema hizo caso; si no, lo hacemos directo.
+            handler.postDelayed({
+                // Si hubo otro toque después, esta comprobación ya no corresponde.
+                if (miGeneracion != generacion) return@postDelayed
+                leerEstado(cm, id) { actual ->
+                    if (miGeneracion != generacion) return@leerEstado
+                    if (actual != deseado) {
+                        Registro.anotar(app, "   Xiaomi no respondió, uso el método directo")
+                        poner(app, cm, id, deseado)
+                    } else {
+                        Registro.anotar(app, "   Xiaomi respondió")
+                    }
+                }
+            }, 700)
+        } else {
+            poner(app, cm, id, deseado)
         }
     }
 

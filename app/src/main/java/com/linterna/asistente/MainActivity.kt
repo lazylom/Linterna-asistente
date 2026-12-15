@@ -1,8 +1,11 @@
 package com.linterna.asistente
 
+import android.Manifest
 import android.app.Activity
 import android.app.role.RoleManager
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -57,7 +60,17 @@ class MainActivity : Activity() {
         })
 
         raiz.addView(Button(this).apply {
-            text = "2. Probar la linterna"
+            text = "2. Quitar restricciones de batería"
+            setOnClickListener { quitarRestriccionesDeBateria() }
+        })
+
+        raiz.addView(Button(this).apply {
+            text = "3. Abrir info de la app (inicio automático)"
+            setOnClickListener { abrirInfoDeLaApp() }
+        })
+
+        raiz.addView(Button(this).apply {
+            text = "Probar la linterna"
             setOnClickListener {
                 Linterna.alternar(this@MainActivity, "botón de prueba")
                 mostrarRegistro()
@@ -72,17 +85,17 @@ class MainActivity : Activity() {
         raiz.addView(
             texto(
                 "\nEn Ajustes buscá \"Asistente digital\" (o \"Aplicación de asistente " +
-                    "predeterminada\") y elegí Linterna Asistente. Después revisá que el " +
-                    "botón de encendido / acción esté configurado para abrir el asistente.",
+                    "predeterminada\") y elegí Linterna Asistente. Ahí, si aparecen, " +
+                    "desactivá \"Usar texto de la pantalla\" y \"Usar captura de pantalla\".\n\n" +
+                    "Los pasos 2 y 3 evitan que Xiaomi congele la app cuando pasa un rato sin usarse.",
                 14f
             )
         )
 
         setContentView(ScrollView(this).apply { addView(raiz) })
-    }
 
-    private fun mostrarRegistro() {
-        registro.text = Registro.leer(this)
+        pedirPermisoDeNotificaciones()
+        MantenerActivoService.iniciar(this)
     }
 
     override fun onResume() {
@@ -92,6 +105,19 @@ class MainActivity : Activity() {
             "Estado: ya es tu asistente predeterminado ✔"
         } else {
             "Estado: todavía no figura como asistente predeterminado."
+        }
+    }
+
+    private fun mostrarRegistro() {
+        registro.text = Registro.leer(this)
+    }
+
+    private fun pedirPermisoDeNotificaciones() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }
     }
 
@@ -111,12 +137,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun abrirAjustes() {
-        val intentos = listOf(
-            Intent(Settings.ACTION_VOICE_INPUT_SETTINGS),
-            Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS),
-            Intent(Settings.ACTION_SETTINGS)
-        )
+    private fun abrirPrimeroQuePueda(vararg intentos: Intent) {
         for (intento in intentos) {
             try {
                 startActivity(intento)
@@ -124,5 +145,33 @@ class MainActivity : Activity() {
             } catch (_: Exception) {
             }
         }
+    }
+
+    private fun abrirAjustes() {
+        abrirPrimeroQuePueda(
+            Intent(Settings.ACTION_VOICE_INPUT_SETTINGS),
+            Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS),
+            Intent(Settings.ACTION_SETTINGS)
+        )
+    }
+
+    private fun quitarRestriccionesDeBateria() {
+        abrirPrimeroQuePueda(
+            Intent(
+                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                Uri.parse("package:$packageName")
+            ),
+            Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+        )
+    }
+
+    private fun abrirInfoDeLaApp() {
+        abrirPrimeroQuePueda(
+            Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:$packageName")
+            ),
+            Intent(Settings.ACTION_SETTINGS)
+        )
     }
 }
