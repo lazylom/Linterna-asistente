@@ -14,7 +14,7 @@ import android.speech.SpeechRecognizer
 class AsistenteService : VoiceInteractionService() {
     // Con la pantalla bloqueada, mantener el botón también alterna la linterna.
     override fun onLaunchVoiceAssistFromKeyguard() {
-        Linterna.alternar(this)
+        Linterna.alternar(this, "servicio (pantalla bloqueada)")
     }
 }
 
@@ -31,7 +31,7 @@ class Sesion(contexto: Context) : VoiceInteractionSession(contexto) {
 
     override fun onShow(args: Bundle?, showFlags: Int) {
         super.onShow(args, showFlags)
-        Linterna.alternar(context)
+        Linterna.alternar(context, "sesión del asistente")
         hide() // sin pantalla: solo alterna la linterna
     }
 }
@@ -51,7 +51,7 @@ class ReconocimientoStub : RecognitionService() {
 class AsistenciaActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        Linterna.alternar(this)
+        Linterna.alternar(this, "actividad ASSIST")
         finish()
     }
 }

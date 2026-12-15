@@ -1,5 +1,6 @@
 package com.linterna.asistente
 
+import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.hardware.camera2.CameraCharacteristics
@@ -8,6 +9,9 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * Prende o apaga la linterna.
@@ -26,16 +30,26 @@ object Linterna {
     private val handler = Handler(Looper.getMainLooper())
     private var ultimoUso = 0L
 
-    fun alternar(contexto: Context) {
+    fun alternar(contexto: Context, origen: String = "desconocido") {
+        val app = contexto.applicationContext
+        val bloqueado = estaBloqueado(app)
+
         // Evita dobles activaciones seguidas (la linterna prendía y apagaba sola).
         val ahora = SystemClock.elapsedRealtime()
-        if (ahora - ultimoUso < 1500) return
+        if (ahora - ultimoUso < 1500) {
+            Registro.anotar(app, "$origen · bloqueado: ${sino(bloqueado)} · ignorado (repetido)")
+            return
+        }
         ultimoUso = ahora
+        Registro.anotar(app, "$origen · bloqueado: ${sino(bloqueado)}")
 
         try {
-            val app = contexto.applicationContext
             val cm = app.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-            val id = idConFlash(cm) ?: return
+            val id = idConFlash(cm)
+            if (id == null) {
+                Registro.anotar(app, "   no se encontró flash")
+                return
+            }
 
             leerEstado(cm, id) { prendida ->
                 val deseado = !prendida
@@ -43,15 +57,20 @@ object Linterna {
                     // Comprobamos que el sistema hizo caso; si no, lo hacemos directo.
                     handler.postDelayed({
                         leerEstado(cm, id) { actual ->
-                            if (actual != deseado) poner(cm, id, deseado)
+                            if (actual != deseado) {
+                                Registro.anotar(app, "   Xiaomi no respondió, uso el método directo")
+                                poner(app, cm, id, deseado)
+                            } else {
+                                Registro.anotar(app, "   Xiaomi respondió")
+                            }
                         }
                     }, 700)
                 } else {
-                    poner(cm, id, deseado)
+                    poner(app, cm, id, deseado)
                 }
             }
-        } catch (_: Exception) {
-            // Sin flash o sin acceso a la cámara.
+        } catch (e: Exception) {
+            Registro.anotar(app, "   error: ${e.javaClass.simpleName}")
         }
     }
 
@@ -69,11 +88,12 @@ object Linterna {
         cm.registerTorchCallback(callback, handler)
     }
 
-    private fun poner(cm: CameraManager, id: String, prendida: Boolean) {
+    private fun poner(app: Context, cm: CameraManager, id: String, prendida: Boolean) {
         try {
             cm.setTorchMode(id, prendida)
-        } catch (_: Exception) {
-            // Linterna ocupada por otra app: no hacemos nada.
+        } catch (e: Exception) {
+            // Linterna ocupada por otra app u otro problema.
+            Registro.anotar(app, "   error al poner la linterna: ${e.javaClass.simpleName}")
         }
     }
 
@@ -90,10 +110,47 @@ object Linterna {
         return "xiaomi" in fabricante || "redmi" in fabricante || "poco" in fabricante
     }
 
+    private fun estaBloqueado(app: Context): Boolean =
+        try {
+            (app.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).isKeyguardLocked
+        } catch (_: Exception) {
+            false
+        }
+
+    private fun sino(valor: Boolean) = if (valor) "sí" else "no"
+
     private fun idConFlash(cm: CameraManager): String? =
         cm.cameraIdList.firstOrNull { id ->
             val c = cm.getCameraCharacteristics(id)
             c.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true &&
                 c.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK
         }
+}
+
+/** Guarda las últimas activaciones para poder ver qué pasó (se muestra en la app). */
+object Registro {
+    private const val ARCHIVO = "registro"
+    private const val CLAVE = "eventos"
+    private const val MAXIMO = 12
+
+    fun anotar(contexto: Context, texto: String) {
+        try {
+            val prefs = contexto.applicationContext
+                .getSharedPreferences(ARCHIVO, Context.MODE_PRIVATE)
+            val hora = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+            val anteriores = (prefs.getString(CLAVE, "") ?: "")
+                .split("\n")
+                .filter { it.isNotBlank() }
+            val nuevas = (listOf("$hora  $texto") + anteriores).take(MAXIMO)
+            prefs.edit().putString(CLAVE, nuevas.joinToString("\n")).apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    fun leer(contexto: Context): String {
+        val texto = contexto.applicationContext
+            .getSharedPreferences(ARCHIVO, Context.MODE_PRIVATE)
+            .getString(CLAVE, "") ?: ""
+        return if (texto.isBlank()) "(todavía no hubo activaciones)" else texto
+    }
 }

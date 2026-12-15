@@ -15,6 +15,7 @@ import android.widget.TextView
 class MainActivity : Activity() {
 
     private lateinit var estado: TextView
+    private lateinit var registro: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -57,8 +58,16 @@ class MainActivity : Activity() {
 
         raiz.addView(Button(this).apply {
             text = "2. Probar la linterna"
-            setOnClickListener { Linterna.alternar(this@MainActivity) }
+            setOnClickListener {
+                Linterna.alternar(this@MainActivity, "botón de prueba")
+                mostrarRegistro()
+                registro.postDelayed({ mostrarRegistro() }, 1200)
+            }
         })
+
+        raiz.addView(texto("\nÚltimas activaciones:", 15f, 4))
+        registro = texto("", 13f)
+        raiz.addView(registro)
 
         raiz.addView(
             texto(
@@ -72,8 +81,13 @@ class MainActivity : Activity() {
         setContentView(ScrollView(this).apply { addView(raiz) })
     }
 
+    private fun mostrarRegistro() {
+        registro.text = Registro.leer(this)
+    }
+
     override fun onResume() {
         super.onResume()
+        mostrarRegistro()
         estado.text = if (esAsistente()) {
             "Estado: ya es tu asistente predeterminado ✔"
         } else {
