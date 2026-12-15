@@ -24,6 +24,11 @@ class SesionService : VoiceInteractionSessionService() {
 }
 
 class Sesion(contexto: Context) : VoiceInteractionSession(contexto) {
+    override fun onPrepareShow(args: Bundle?, showFlags: Int) {
+        super.onPrepareShow(args, showFlags)
+        setUiEnabled(false) // sin ventana: evita el recuadro blanco en el borde
+    }
+
     override fun onShow(args: Bundle?, showFlags: Int) {
         super.onShow(args, showFlags)
         Linterna.alternar(context)
